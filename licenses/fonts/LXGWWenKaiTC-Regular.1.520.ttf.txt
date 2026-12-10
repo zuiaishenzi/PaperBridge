@@ -1,0 +1,10 @@
+LXGWWenKaiTC-Regular.1.520.ttf
+
+Copyright 2022-2025 LXGW (https://github.com/lxgw/LxgwWenkaiTC)
+Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org
+
+https://openfontlicense.org
+
+See OFL-1.1.txt; MaruBuri also has the NAVER notice.

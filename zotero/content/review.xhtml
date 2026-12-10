@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="UTF-8"/><title>PaperBridge · 问题段落</title>
+<script src="review.js" defer="defer"></script><style>
+:root{color-scheme:light dark;font:14px 'Segoe UI','Microsoft YaHei',sans-serif}body{margin:20px;background:Canvas;color:CanvasText}h1{font-size:21px}input,select,textarea,button{font:inherit;box-sizing:border-box;padding:8px}input,select,textarea{width:100%;margin:6px 0}select{height:120px}.columns{display:grid;grid-template-columns:1fr 1fr;gap:14px}textarea{height:290px;resize:vertical}button{margin:6px 8px 6px 0}#status{white-space:pre-wrap;overflow-wrap:anywhere}p{line-height:1.6}
+</style></head><body><h1>查看与修复问题段落</h1><p>补译仅请求选中的段落；重新排版不请求接口。保留旧译文，修复结果另存并添加到同一文献。</p>
+<label>问题报告路径<input id="report"/></label><label>原文 PDF 路径（文件迁移后可修改）<input id="source"/></label><button id="load">读取报告</button>
+<select id="issues" multiple="multiple" aria-label="选择问题段落"></select><div class="columns"><label>原文 / 完整问题段落<textarea id="original" readonly="readonly"></textarea></label><label>当前译文<textarea id="current" readonly="readonly"></textarea></label></div>
+<button id="translate">补译所选段落</button><button id="layout">仅重新排版</button><button id="auto">自动修复所选问题</button><button id="cancel">取消修复</button><p id="status" role="status"></p></body></html>

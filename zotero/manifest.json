@@ -1,0 +1,15 @@
+{
+  "manifest_version": 2,
+  "name": "PaperBridge 文献翻译",
+  "version": "1.0.29",
+  "description": "右键翻译 PDF，按需启动本地引擎，回写附件后自动退出后台进程。",
+  "author": "PaperBridge",
+  "applications": {
+    "zotero": {
+      "id": "paperbridge@local.translate",
+      "update_url": "https://paperbridge.invalid/updates.json",
+      "strict_min_version": "7.0",
+      "strict_max_version": "10.0.*"
+    }
+  }
+}

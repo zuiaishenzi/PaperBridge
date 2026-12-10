@@ -1,0 +1,15 @@
+.deps/
+.venv/
+__pycache__/
+*.pyc
+data/
+output/
+dist/
+build/
+.runtime/
+outputs/
+tmp/
+*.xpi
+*.exe
+*.pdf
+*.log

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="UTF-8" />
+  <title>PaperBridge · Zotero 独立设置</title>
+  <script src="settings.js" defer="defer"></script>
+  <style>
+    :root { color-scheme: light dark; font: 14px "Segoe UI", "Microsoft YaHei", sans-serif; }
+    body { margin: 0; padding: 24px; background: Canvas; color: CanvasText; }
+    h1 { font-size: 21px; margin: 0 0 8px; }
+    p { line-height: 1.6; color: GrayText; margin: 0 0 18px; }
+    form { display: grid; gap: 14px; }
+    [hidden] { display: none !important; }
+    label { display: grid; gap: 6px; }
+    input, select { font: inherit; padding: 9px 10px; border: 1px solid GrayText; border-radius: 6px; box-sizing: border-box; width: 100%; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .check { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .check input { width: auto; }
+    .thinking { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 10px; border: 1px solid GrayText; border-radius: 6px; }
+    .thinking label { display: flex; align-items: center; gap: 6px; }
+    .thinking input { width: auto; }
+    .quality-mode { border: 0; padding: 0; margin: 0; }
+    .quality-mode legend { padding: 0 0 8px; }
+    .mode-switch { display: inline-flex; gap: 0; border: 1px solid GrayText; border-radius: 6px; overflow: hidden; }
+    .mode-switch label { display: block; position: relative; }
+    .mode-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .mode-switch span { display: block; padding: 10px 24px; cursor: pointer; }
+    .mode-switch input:checked + span { background: #176c77; color: white; }
+    .mode-switch input:focus-visible + span { outline: 2px solid Highlight; outline-offset: -3px; }
+    .actions { display: flex; gap: 10px; padding-top: 8px; }
+    button { font: inherit; padding: 9px 15px; border: 1px solid GrayText; border-radius: 6px; cursor: pointer; }
+    #save { background: #176c77; color: white; border-color: #176c77; }
+    #status { min-height: 24px; font-size: 13px; white-space: pre-wrap; }
+    #location { font-size: 11px; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>Zotero 翻译设置</h1>
+  <p>在 Zotero 中设置翻译接口与处理模式。密钥使用 Windows DPAPI 加密保存。</p>
+  <form id="settings">
+    <input id="engine" type="hidden" value="babeldoc" />
+    <fieldset class="thinking"><legend>排版内核</legend><label><input name="engine_choice" type="radio" value="babeldoc" checked="checked" />专业精排（推荐）</label><label><input name="engine_choice" type="radio" value="legacy" />旧版兼容</label></fieldset>
+    <p>专业精排使用 PDFMathTranslate-next/BabelDOC 的版面模型、字符级公式保护和译文回填。首次运行会加载模型与字体。</p>
+    <label>OpenAI 兼容接口地址<input id="base_url" required="required" type="url" placeholder="https://api.example.com/v1" /></label>
+    <label>模型名称<input id="model" required="required" type="text" list="model_presets" /></label>
+    <datalist id="model_presets"><option value="deepseek-ai/DeepSeek-V3.2" /><option value="Qwen/Qwen3-30B-A3B-Instruct-2507" /><option value="Qwen/Qwen3.5-35B-A3B" /><option value="Qwen/Qwen3.5-27B" /></datalist>
+    <fieldset class="thinking"><legend>思考模式</legend><label><input name="thinking_mode" type="radio" value="auto" checked="checked" />自动（翻译优先关闭）</label><label><input name="thinking_mode" type="radio" value="off" />关闭思考</label><label><input name="thinking_mode" type="radio" value="on" />开启思考</label></fieldset>
+    <p id="thinking_hint">支持的硅基流动模型自动关闭思考；其他模型使用默认行为。</p>
+    <label>API 密钥<input id="api_key" type="password" autocomplete="off" placeholder="输入 Zotero 使用的密钥" /></label>
+    <label class="check"><input id="clear_key" type="checkbox" />清除已保存的 Zotero 密钥</label>
+    <div class="columns">
+      <label>并发请求数（1–16）<input id="concurrency" type="number" min="1" max="16" step="1" required="required" /></label>
+      <label>请求总超时（5–900 秒）<input id="timeout" type="number" min="5" max="900" step="1" required="required" /></label>
+    </div>
+    <label id="legacy_max_chars">每段最大字符数（500–12000）<input id="max_chars" type="number" min="500" max="12000" step="1" required="required" /></label>
+    <label>专业内核每秒请求上限（1–20）<input id="qps" type="number" min="1" max="20" step="1" required="required" /></label>
+      <label>同时翻译文件数（1–4）<input id="file_concurrency" type="number" min="1" max="4" step="1" required="required" /></label>
+      <p>多选文献或PDF可批量翻译。请求并发和QPS在文件间分配；并行数也受这两个上限约束。</p>
+      <fieldset class="quality-mode"><legend>翻译模式</legend><div class="mode-switch"><label><input name="quality_mode" type="radio" value="lenient" checked="checked" /><span>宽松模式</span></label><label><input name="quality_mode" type="radio" value="strict" /><span>严格模式</span></label></div></fieldset>
+      <p>宽松模式：常规翻译后直接导出，并标记问题。严格模式：额外自动补译和重新排版问题段落，复用其他译文；修复失败也导出最终文件，并提示原因。无需再次确认。</p>
+    <label class="check"><input id="auto_glossary" type="checkbox" />自动提取术语：提高一致性，但增加请求与耗时</label>
+    <p>每段字符数、合并短段与结构保护选项仅用于旧版内核。专业内核使用原生公式保护，图表与参考文献保持原貌。</p>
+    <label id="legacy_batch" class="check"><input id="batch_requests" type="checkbox" checked="checked" />合并短段请求，减少网络往返；译文仍逐段排版</label>
+    <label id="legacy_structure" class="check"><input id="structure_protection" type="checkbox" checked="checked" />公式与表格结构保护：保留原始绘制，避免符号和单元格乱码</label>
+    <p id="legacy_hint">开启保护后，检测到的公式、表格保留原貌，翻译相邻正文与图表说明；含复杂公式的混合行可能整行保留英文。</p>
+    <p>译文保存在原 PDF 所在目录，并自动添加为同一文献下的附件；双语与中文可同时保存。</p>
+    <div id="legacy_processing" class="columns">
+      <label>公式处理<select id="formulas"><option value="keep">保留原貌</option><option value="omit">省略</option><option value="translate">翻译说明</option></select></label>
+      <label>代码处理<select id="code"><option value="keep">保留原貌</option><option value="omit">省略</option><option value="translate">翻译注释</option></select></label>
+    </div>
+    <div class="actions"><button id="save" type="submit">保存设置</button><button id="test" type="button">测试连接</button><button id="update" type="button">检查更新</button><button id="close" type="button">关闭</button></div>
+    <div id="status" role="status" aria-live="polite">正在读取 Zotero 独立配置…</div>
+    <p id="location"></p>
+    <p>个人自用实验版，尚不成熟；AGPL-3.0 / 无担保。<button id="about" type="button">许可证与源码</button></p>
+  </form>
+</body>
+</html>
