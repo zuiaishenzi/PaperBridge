@@ -222,7 +222,7 @@ def run(source,conf,progress=lambda *_:None,cancel=None,page_limit=None):
         directory=scratch.path
         from .scanned_pdf import ensure_ocr,ocr_review_warnings
         recovered=[]
-        parse_source=ensure_ocr(source,directory/'ocr-source.pdf',Path(conf.get('cache_dir') or ROOT/'data/cache')/'scan-ocr',progress,cancel,recovered)
+        parse_source=ensure_ocr(source,directory/'ocr-source.pdf',Path(conf.get('cache_dir') or ROOT/'data/cache')/'scan-ocr',progress,cancel,recovered,pages=set(range(1,page_limit+1)) if page_limit else None)
         scan_started=time.monotonic()
         rows,analysis=extract_references(parse_source,conf,lambda d,t,m:progress(round(d/max(t,1)*3),100,m),cancel)
         timings['reference_scan']=round(time.monotonic()-scan_started,3)

@@ -9,6 +9,30 @@ from paperbridge.pdf import Region,mark_references
 
 
 class ScannedPdfTests(unittest.TestCase):
+ def test_local_repair_ocr_only_visits_selected_pages(self):
+  with tempfile.TemporaryDirectory() as directory,fitz.open() as visible:
+   p=visible.new_page(width=600,height=800);p.insert_text((40,100),'Scanned page content.')
+   png=p.get_pixmap().tobytes('png');root=Path(directory);source=root/'source.pdf';target=root/'ocr.pdf'
+   with fitz.open() as doc:
+    for _ in range(3):
+     p=doc.new_page(width=600,height=800);p.insert_image(p.rect,stream=png)
+    doc.save(source)
+   recovered=[]
+   with patch('paperbridge.scanned_pdf.windows_ocr',return_value={'width':600,'height':800,'words':[{'text':'Recovered','box':[40,80,70,20]}]}) as ocr:
+    ensure_ocr(source,target,root/'cache',recovered=recovered,pages={2})
+    self.assertEqual(ocr.call_count,1)
+   self.assertEqual([r['page'] for r in recovered],[2])
+   with fitz.open(target) as doc:
+    self.assertEqual(doc[0].get_text(),'');self.assertIn('Recovered',doc[1].get_text());self.assertEqual(doc[2].get_text(),'')
+
+ def test_native_document_never_runs_scan_ocr(self):
+  with tempfile.TemporaryDirectory() as directory,fitz.open() as doc:
+   root=Path(directory);source=root/'source.pdf';target=root/'ocr.pdf'
+   p=doc.new_page();p.insert_text((40,100),'A normal native English paragraph about robotic fingers.');doc.save(source)
+   with patch('paperbridge.scanned_pdf.windows_ocr') as ocr:
+    self.assertEqual(ensure_ocr(source,target,root/'cache'),source);ocr.assert_not_called()
+   self.assertFalse(target.exists())
+
  def test_same_ocr_line_id_does_not_merge_distinct_columns(self):
   words=[{'text':'left','line':1,'box':[20,80,40,20]},{'text':'column','line':1,'box':[65,80,50,20]},
          {'text':'right','line':1,'box':[320,80,40,20]},{'text':'column','line':1,'box':[365,80,50,20]}]

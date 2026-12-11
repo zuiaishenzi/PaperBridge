@@ -63,7 +63,7 @@ def repair_report(report_path,source_override,conf,action,issue_ids,progress=lam
         directory=scratch.path
         from .scanned_pdf import ensure_ocr,ocr_review_warnings
         recovered=[]
-        parse_source=ensure_ocr(source,directory/'ocr-source.pdf',Path(local.get('cache_dir') or ROOT/'data/cache')/'scan-ocr',progress,cancel,recovered)
+        parse_source=ensure_ocr(source,directory/'ocr-source.pdf',Path(local.get('cache_dir') or ROOT/'data/cache')/'scan-ocr',progress,cancel,recovered,pages=set(pages) if has_output else None)
         rows,_=extract_references(parse_source,local,progress,cancel)
         from .scan_vision import refine_scan_ocr
         reference_boxes=[[r.bbox for r in page if r.kind=='reference'] for page in rows]

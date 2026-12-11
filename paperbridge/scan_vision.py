@@ -62,6 +62,20 @@ def missing_ink(pix,words,native=()):
     return any(h>=height*.5 and w>=height*.15 and area>=height*height*.05 for x,y,w,h,area in stats[1:count])
 
 
+def ocr_disagreement(text,original):
+    # A correctly recognized variable is not evidence of an OCR failure.
+    # Compare independent readings only for mathematical identifiers, keeping
+    # ordinary word wrapping and punctuation differences out of this decision.
+    damaged=r'�|\(cid:\d+\)|\b[A-Za-z](?:should|denotes|represents)\b'
+    if re.search(damaged,text+' '+original):return True
+    def identifiers(value):
+        value=normalized_text(value)
+        greek=[c for c in value if 'GREEK' in unicodedata.name(c,'')]
+        definitions=re.findall(r'\b([A-Za-z])\s+(?:is|are|denotes|represents|should)\b',value)
+        return sorted(greek),definitions
+    return bool(original.strip()) and identifiers(text)!=identifiers(original)
+
+
 def candidate_regions(page,result,pix,recovered,protected):
     from .scanned_pdf import word_lines
     regions=[];all_rows=[];sx=page.rect.width/result['width'];sy=page.rect.height/result['height']
@@ -76,8 +90,7 @@ def candidate_regions(page,result,pix,recovered,protected):
         if any((box & fitz.Rect(area)).get_area()>=box.get_area()*.5 for area in protected):continue
         added=any(row['page']==page.number+1 and (box & fitz.Rect(row['bbox'])).get_area()>box.get_area()*.6 for row in recovered)
         original=page.get_text(clip=(box+(-box.height,-1,1,1)) & page.rect)
-        math_hint=bool(re.search(r'[Α-ω]|\b[B-HJ-Zb-z]\b|\b[A-Za-z](?:should|denotes|represents)\b',text+' '+original))
-        if not (added or math_hint or missing_ink(pix,words,native)):continue
+        if not (added or ocr_disagreement(text,original) or missing_ink(pix,words,native)):continue
         box=(box+(-max(3,box.height),-.8,1,.8)) & page.rect
         regions.append({'box':box,'text':text})
     # Merge nearby lines in the same column, never across a two-column gutter.

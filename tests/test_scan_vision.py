@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import pymupdf as fitz
-from paperbridge.scan_vision import validate_ocr,replace_lines,refine_scan_ocr,select_model,candidate_regions,normalized_text
+from paperbridge.scan_vision import validate_ocr,replace_lines,refine_scan_ocr,select_model,candidate_regions,normalized_text,ocr_disagreement
 
 
 def transcription():
@@ -96,10 +96,24 @@ class ScanVisionTests(unittest.TestCase):
 
  def test_definition_confusables_trigger_review_but_reference_regions_are_excluded(self):
   with fitz.open() as doc:
-   p=doc.new_page(width=600,height=800);p.insert_text((50,110),'p is the mass of the tendon.',fontsize=14)
+   p=doc.new_page(width=600,height=800);p.insert_text((50,110),'r is the mass of the tendon.',fontsize=14)
    pix=p.get_pixmap();words=[{'text':'p is the mass of the tendon.','box':[50,95,200,20],'line':0}]
    result={'width':600,'height':800,'words':words}
    self.assertEqual(len(candidate_regions(p,result,pix,[],[])),1)
    self.assertEqual(candidate_regions(p,result,pix,[],[(40,80,300,140)]),[])
+
+ def test_correct_variables_do_not_trigger_visual_review(self):
+  for text in ['ρ is the mass and k is the stiffness.','The vector x is defined here.','The coefficient α is measured.']:
+   self.assertFalse(ocr_disagreement(text,text))
+  self.assertTrue(ocr_disagreement('p is the mass.','ρ is the mass.'))
+  self.assertTrue(ocr_disagreement('kshould be measured.','kshould be measured.'))
+  with fitz.open() as doc:
+   p=doc.new_page(width=600,height=800);p.insert_text((50,110),'p is the mass of the tendon.',fontsize=14)
+   pix=p.get_pixmap();result={'width':600,'height':800,'words':[{'text':'p is the mass of the tendon.','box':[50,95,200,20],'line':0}]}
+   with patch('paperbridge.scan_vision.missing_ink',return_value=False):
+    self.assertEqual(candidate_regions(p,result,pix,[],[]),[])
+    self.assertEqual(len(candidate_regions(p,result,pix,[{'page':1,'bbox':[50,95,250,115]}],[])),1)
+   with patch('paperbridge.scan_vision.missing_ink',return_value=True):
+    self.assertEqual(len(candidate_regions(p,result,pix,[],[])),1)
 
 if __name__=='__main__':unittest.main()

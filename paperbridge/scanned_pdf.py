@@ -106,15 +106,15 @@ def windows_ocr(png,working,cache,cancel=None):
         process.wait()
 
 
-def ensure_ocr(source,destination,cache,progress=lambda *_:None,cancel=None,recovered=None):
+def ensure_ocr(source,destination,cache,progress=lambda *_:None,cancel=None,recovered=None,pages=None):
     from .llm import check_cancel
     with fitz.open(source) as document:
         # A scan can already have hundreds of OCR words yet omit whole lines.
         # Check every scanned page; supplement uncovered words, never replace
         # a usable text layer or send page images to the translation provider.
-        pages=[p.number for p in document if is_scanned(p)]
-        if not pages:return source
-        for index in pages:
+        scan_pages=[p.number for p in document if (pages is None or p.number+1 in pages) and is_scanned(p)]
+        if not scan_pages:return source
+        for index in scan_pages:
             check_cancel(cancel);page=document[index];progress(0,100,f'本地 OCR 扫描页：{index+1}/{len(document)}')
             scale=min(2.5,2400/max(page.rect.width,page.rect.height));pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False)
             result=windows_ocr(pix.tobytes('png'),Path(destination).parent,cache,cancel)

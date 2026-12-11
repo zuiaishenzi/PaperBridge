@@ -56,7 +56,7 @@ class Bridge:
                 if not self.allowed():
                     return
                 if self.path == '/health':
-                    self.send(200, {'status':'ready','version':'1.0.33','instance_id':bridge.instance_id,'managed':bridge.stop_event is not None})
+                    self.send(200, {'status':'ready','version':'1.0.34','instance_id':bridge.instance_id,'managed':bridge.stop_event is not None})
                 elif self.path == '/settings':
                     if bridge.settings_store is None:self.send(403,{'error':'仅 Zotero 独立服务提供设置接口。'})
                     else:

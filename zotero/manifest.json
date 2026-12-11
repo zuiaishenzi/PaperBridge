@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "PaperBridge 文献翻译",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "description": "右键翻译 PDF，按需启动本地引擎，回写附件后自动退出后台进程。",
   "author": "PaperBridge",
   "applications": {
