@@ -9,17 +9,55 @@ from tools import publish_github as publisher
 
 
 class PublisherTests(unittest.TestCase):
+    def test_release_discovery_includes_paginated_drafts_without_tag_endpoint(self):
+        draft={'id':123,'tag_name':'v1.0.33','draft':True,'assets':[]}
+        first=[{'id':i,'tag_name':'older-'+str(i)} for i in range(100)]
+        with patch.object(publisher,'capture',side_effect=[json.dumps(first),json.dumps([draft])]) as capture:
+            self.assertEqual(publisher.find_release('gh','v1.0.33'),draft)
+        self.assertEqual(capture.call_args_list[1].args[0][-1],'repos/zuiaishenzi/PaperBridge/releases?per_page=100&page=2')
+
+    def test_draft_resume_reuses_uploaded_asset_and_checks_it_by_release_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);(root/'zotero').mkdir();(root/'dist').mkdir();(root/'output/public-source-1.0.33').mkdir(parents=True)
+            (root/'zotero/manifest.json').write_text(json.dumps({'version':'1.0.33'}));(root/'THIRD_PARTY_SOURCE_INDEX.json').write_text(json.dumps({'sources':[]}))
+            exe=root/'dist/PaperBridge-Setup-1.0.33-Windows-x64.exe';exe.write_bytes(b'fixture')
+            draft={'id':123,'tag_name':'v1.0.33','draft':True,'assets':[{'name':exe.name,'digest':'sha256:'+publisher.sha(exe),'size':7,'state':'uploaded'}]};calls=[]
+            def execute(argv,**kw):calls.append([str(a) for a in argv]);return SimpleNamespace(returncode=0)
+            def capture(argv,**kw):
+                argv=[str(a) for a in argv];calls.append(argv)
+                if argv[:3]==['gh','api','user']:return json.dumps({'login':'zuiaishenzi','id':1})
+                if argv[:2]==['gh','api']:return json.dumps(draft)
+                if 'remote.origin.url' in argv:return 'https://github.com/zuiaishenzi/PaperBridge.git'
+                if 'ls-remote' in argv:return 'existing-source'
+                if 'FETCH_HEAD^{tree}' in argv:return 'previous-tree'
+                return 'current-tree'
+            with patch.object(publisher,'ROOT',root),patch.object(publisher,'find_release',return_value=draft),patch.object(publisher,'verify_source_ref') as verified,patch.object(publisher,'migrate_legacy_releases'),patch.object(publisher,'verify_installer'),patch.object(publisher,'ensure_gh',return_value=Path('gh')),patch.object(publisher.shutil,'which',return_value='git'),patch.object(publisher,'run',side_effect=execute),patch.object(publisher,'capture',side_effect=capture),patch.object(publisher.subprocess,'run',return_value=SimpleNamespace(returncode=0)),patch('sys.argv',['publish_github.py']):publisher.main()
+            verified.assert_called_once()
+            self.assertTrue(any(c[:3]==['gh','api','repos/zuiaishenzi/PaperBridge/releases/123'] for c in calls))
+            self.assertFalse(any(c[:3] in (['gh','release','upload'],['gh','release','create']) for c in calls))
+            self.assertTrue(any('--draft=false' in c for c in calls))
+
+    def test_existing_source_must_match_packaged_code(self):
+        from zipfile import ZipFile
+        with tempfile.TemporaryDirectory() as temp:
+            installer=Path(temp)/'fixture.exe'
+            with ZipFile(installer,'w') as archive:archive.writestr('paperbridge/fixture.py','original\r\n')
+            publisher.verify_source_ref(lambda *args,**kw:'original\n',installer,'FETCH_HEAD',{'sources':[]})
+            with self.assertRaisesRegex(RuntimeError,'does not match'):
+                publisher.verify_source_ref(lambda *args,**kw:'changed',installer,'FETCH_HEAD',{'sources':[]})
+
     def test_existing_identical_release_can_update_auxiliary_main_without_replacing_assets(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);(root/'zotero').mkdir();(root/'dist').mkdir();source=root/'output/public-source-1.0.33';source.mkdir(parents=True)
             (source/'Clean-Zotero-PaperBridge.bat').write_text('fixture')
             (root/'zotero/manifest.json').write_text(json.dumps({'version':'1.0.33'}));(root/'THIRD_PARTY_SOURCE_INDEX.json').write_text(json.dumps({'sources':[]}))
             exe=root/'dist/PaperBridge-Setup-1.0.33-Windows-x64.exe';exe.write_bytes(b'fixture')
-            release={'draft':False,'html_url':'https://github.com/example/release','assets':[{'digest':'sha256:'+hashlib.sha256(b'fixture').hexdigest()}]};calls=[]
+            release={'id':1,'tag_name':'v1.0.33','draft':False,'html_url':'https://github.com/example/release','assets':[{'name':exe.name,'size':7,'state':'uploaded','digest':'sha256:'+hashlib.sha256(b'fixture').hexdigest()}]};calls=[]
             def execute(argv,**kw):calls.append([str(a) for a in argv]);return SimpleNamespace(returncode=0)
             def capture(argv,**kw):
                 argv=[str(a) for a in argv];calls.append(argv)
                 if argv[:3]==['gh','api','user']:return json.dumps({'login':'zuiaishenzi','id':1})
+                if argv[:2]==['gh','api']:return json.dumps([release])
                 if 'remote.origin.url' in argv:return 'https://github.com/zuiaishenzi/PaperBridge.git'
                 if 'diff' in argv:return 'Clean-Zotero-PaperBridge.bat'
                 return 'commit'
@@ -62,12 +100,17 @@ class PublisherTests(unittest.TestCase):
             (root/'zotero/manifest.json').write_text(json.dumps({'version':'1.0.30'}))
             (root/'THIRD_PARTY_SOURCE_INDEX.json').write_text(json.dumps({'sources':[]}))
             exe=root/'dist/PaperBridge-Setup-1.0.30-Windows-x64.exe';exe.write_bytes(b'fixture')
-            digest='sha256:'+hashlib.sha256(b'fixture').hexdigest();calls=[]
-            def execute(argv,**kw):calls.append([str(a) for a in argv]);return SimpleNamespace(returncode=0)
+            digest='sha256:'+hashlib.sha256(b'fixture').hexdigest();calls=[];state={'created':False}
+            def execute(argv,**kw):
+                argv=[str(a) for a in argv];calls.append(argv)
+                if argv[:3]==['gh','release','create']:state['created']=True
+                return SimpleNamespace(returncode=0)
             def capture(argv,**kw):
                 argv=[str(a) for a in argv];calls.append(argv)
                 if argv[:3]==['gh','api','user']:return json.dumps({'login':'zuiaishenzi','id':131264608})
-                if argv[:2]==['gh','api']:return json.dumps({'assets':[{'name':exe.name,'digest':digest,'size':7}]})
+                if argv[:2]==['gh','api']:
+                    if '/releases?' in argv[2]:return json.dumps([{'id':1,'tag_name':'v1.0.30','draft':True,'assets':[]}] if state['created'] else [])
+                    return json.dumps({'assets':[{'name':exe.name,'digest':digest,'size':7,'state':'uploaded'}]})
                 if 'remote.origin.url' in argv:return 'https://github.com/zuiaishenzi/PaperBridge.git'
                 if 'diff' in argv:return 'README.md'
                 if 'rev-parse' in argv:return 'commit-sha'

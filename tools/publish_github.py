@@ -80,6 +80,43 @@ def verify_installer(path,version):
                 if local.is_file() and archive.read(name)!=local.read_bytes():raise ValueError('Installer is stale; rebuild before publishing: '+name)
 
 
+def find_release(gh,tag):
+    # /releases/tags/{tag} returns published releases only. An authenticated
+    # list also includes our drafts and lets an interrupted upload resume.
+    page=1
+    while True:
+        releases=json.loads(capture([gh,'api',f'repos/{REPOSITORY}/releases?per_page=100&page={page}']))
+        if not isinstance(releases,list):raise ValueError('Invalid GitHub release list')
+        matches=[r for r in releases if r.get('tag_name')==tag]
+        if len(matches)>1:raise RuntimeError('Multiple releases use this tag; inspect drafts before retrying.')
+        if matches:return matches[0]
+        if len(releases)<100:return None
+        page+=1
+
+
+def verify_asset(release,installer,digest):
+    assets=release.get('assets',[])
+    if (len(assets)!=1 or assets[0].get('name')!=installer.name or assets[0].get('digest')!='sha256:'+digest
+        or assets[0].get('size')!=installer.stat().st_size or assets[0].get('state')!='uploaded'):
+        raise RuntimeError('Uploaded installer verification failed; release remains a draft. No asset was replaced.')
+
+
+def verify_source_ref(git_run,installer,ref,index):
+    # Uploader/BAT fixes can change auxiliary files after a draft was uploaded.
+    # Reuse the immutable source branch only if ALL packaged source/legal files
+    # and pinned dependency archives still match the already uploaded installer.
+    normalize=lambda text:text.lstrip('\ufeff').replace('\r\n','\n').strip()
+    with ZipFile(installer) as archive:
+        for name in archive.namelist():
+            if name.startswith(('paperbridge/','zotero/','installer/')) or name in ('README.md','LICENSE','THIRD_PARTY_NOTICES.md','THIRD_PARTY_COMPONENTS.json','THIRD_PARTY_SOURCE_INDEX.json','engine_worker.py','file_worker.py','launch_service.py'):
+                expected=normalize(archive.read(name).decode('utf-8-sig'))
+                if normalize(git_run('show',ref+':'+name,captured=True))!=expected:raise RuntimeError('Existing source branch does not match the installer: '+name)
+    for row in index['sources']:
+        expected=git_run('hash-object',str(ROOT/'output/third-party-sources'/row['file']),captured=True)
+        actual=git_run('rev-parse',ref+':third-party-sources/'+row['file'],captured=True)
+        if actual!=expected:raise RuntimeError('Existing dependency source differs: '+row['file'])
+
+
 def migrate_legacy_releases(gh,git_run,checkout):
     """Preserve exact legacy source BEFORE removing non-installer attachments."""
     page=1
@@ -141,13 +178,13 @@ def main():
         run([gh,'auth','login','--hostname','github.com','--git-protocol','https','--web'])
     user=json.loads(capture([gh,'api','user']))
     if user['login'].casefold()!=REPOSITORY.split('/')[0].casefold():raise RuntimeError('Sign into the zuiaishenzi GitHub account with gh auth switch, then retry.')
-    existing=subprocess.run([str(gh),'api',f'repos/{REPOSITORY}/releases/tags/{tag}'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,encoding='utf-8')
-    release=json.loads(existing.stdout) if existing.returncode==0 else None
+    release=find_release(gh,tag)
     if release and not release['draft']:
-        if len(release['assets'])==1 and release['assets'][0].get('digest')=='sha256:'+digest:
-            print('This exact installer is already published: '+release['html_url'])
-            # Continue below to finish any interrupted legacy migration.
-        else:raise RuntimeError('This version is already public. Bump the version; published files will not be overwritten.')
+        verify_asset(release,installer,digest)
+        print('This exact installer is already published: '+release['html_url'])
+    elif release and release.get('assets'):
+        verify_asset(release,installer,digest)
+        print('Resuming verified draft; the installer will NOT be uploaded again.',flush=True)
     checkout=ROOT/'output/github-publish-checkout';marker=checkout/'.paperbridge-publisher'
     if checkout.exists() and not marker.exists():raise ValueError('Refusing to modify an unowned publication checkout')
     if checkout.resolve().parent!=ROOT/'output' or checkout.is_symlink() or checkout.is_junction():raise ValueError('Unsafe publication checkout')
@@ -179,7 +216,9 @@ def main():
     git_run('add','third-party-sources');git_run('commit','-m','Corresponding third-party source for '+version)
     if git_run('ls-remote','--heads','origin',branch,captured=True):
         git_run('fetch','origin',branch)
-        if git_run('rev-parse','HEAD^{tree}',captured=True)!=git_run('rev-parse','FETCH_HEAD^{tree}',captured=True):raise RuntimeError('This version source branch already has different content. Bump the version before publication.')
+        if git_run('rev-parse','HEAD^{tree}',captured=True)!=git_run('rev-parse','FETCH_HEAD^{tree}',captured=True):
+            verify_source_ref(git_run,installer,'FETCH_HEAD',index)
+            print('Existing corresponding source verified against installer; keeping its branch unchanged.',flush=True)
     else:git_run('push','origin','HEAD:refs/heads/'+branch)
     source_url='https://github.com/'+REPOSITORY+'/archive/refs/heads/'+branch+'.zip'
     notes=ROOT/'output'/('release-notes-'+version+'.md')
@@ -197,12 +236,14 @@ def main():
 ''',encoding='utf-8')
     if not release:
         run([gh,'release','create',tag,'--repo',REPOSITORY,'--target',main_commit,'--title','PaperBridge '+version+' · 个人自用实验版','--notes-file',notes,'--draft'])
+        release=find_release(gh,tag)
+        if not release:raise RuntimeError('Draft created but not yet visible. Retry this BAT; existing uploads will be reused.')
     else:
         if any(a['name']!=installer.name or a.get('digest')!='sha256:'+digest for a in release['assets']):raise RuntimeError('Draft contains unexpected assets. Inspect it before retrying.')
         run([gh,'release','edit',tag,'--repo',REPOSITORY,'--notes-file',notes])
-    if not release or not release['assets']:run([gh,'release','upload',tag,installer,'--repo',REPOSITORY])
-    uploaded=json.loads(capture([gh,'api',f'repos/{REPOSITORY}/releases/tags/{tag}']))
-    if len(uploaded['assets'])!=1 or uploaded['assets'][0].get('digest')!='sha256:'+digest or uploaded['assets'][0]['size']!=installer.stat().st_size:raise RuntimeError('Uploaded installer verification failed; release remains a draft.')
+    if not release['assets']:run([gh,'release','upload',tag,installer,'--repo',REPOSITORY])
+    uploaded=json.loads(capture([gh,'api',f'repos/{REPOSITORY}/releases/{release["id"]}']))
+    verify_asset(uploaded,installer,digest)
     run([gh,'api',f'repos/{REPOSITORY}/git/ref/heads/{branch}'],stdout=subprocess.DEVNULL)
     run([gh,'release','edit',tag,'--repo',REPOSITORY,'--draft=false','--latest'])
     migrate_legacy_releases(gh,git_run,checkout)
