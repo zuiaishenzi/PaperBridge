@@ -14,6 +14,9 @@ const context=vm.createContext({document,window:{arguments:[{}],addEventListener
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../zotero/content/settings.js'),'utf8'),context);
 const settings={base_url:'https://api.example.com/v1',model:'test',engine:'babeldoc',qps:4,concurrency:4,timeout:120,max_chars:2500,formulas:'keep',code:'keep',file_concurrency:2};
 context.populate(settings);assert.equal(context.values().quality_mode,'lenient');
+assert.equal(context.values().scan_ocr_model,'auto');
+context.populate({...settings,scan_ocr_model:'off'});assert.equal(context.values().scan_ocr_model,'off');
+context.populate({...settings,scan_ocr_model:'custom-vision'});assert.equal(context.values().scan_ocr_model,'custom-vision');
 radios.find(r=>r.name==='quality_mode'&&r.value==='strict').checked=true;
 assert.equal(context.values().quality_mode,'strict');assert.equal(context.values().api_key,'');
 context.populate({...settings,quality_mode:'strict',has_key:true});assert.equal(context.values().quality_mode,'strict');

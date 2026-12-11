@@ -14,6 +14,17 @@ def fake_protect(value,decrypt=False):
     return value[4:][::-1] if decrypt else 'enc:'+value[::-1]
 
 class TestZoteroConfig(unittest.TestCase):
+    def test_scan_review_model_defaults_and_save_preserve_key_and_other_settings(self):
+        with tempfile.TemporaryDirectory() as temp,patch('paperbridge.config.protect',side_effect=fake_protect):
+            store=ZoteroConfigStore(Path(temp)/'settings.json')
+            self.assertEqual(store.public()['scan_ocr_model'],'auto')
+            store.save({'model':'translation-model','api_key':'test-key','scan_ocr_model':'custom-vision'})
+            store.save({'scan_ocr_model':'off'})
+            self.assertEqual(store.load()['api_key'],'test-key');self.assertEqual(store.load()['model'],'translation-model')
+            self.assertEqual(store.public()['scan_ocr_model'],'off')
+            for value in ('',None,42):
+                with self.assertRaises(ValueError):store.save({'scan_ocr_model':value})
+
     def test_independent_settings_and_masked_key(self):
         with tempfile.TemporaryDirectory() as temp,patch('paperbridge.config.protect',side_effect=fake_protect),patch('paperbridge.config.load',side_effect=AssertionError('Desktop config read')):
             path=Path(temp)/'profile/paperbridge/settings.json';store=ZoteroConfigStore(path)

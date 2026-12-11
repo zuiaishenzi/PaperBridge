@@ -8,13 +8,13 @@ from pathlib import Path
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from installer.core import OWNER,read_json,write_json
-from installer.updates import Github,repository,version,component_plan,prepare_payload
+from installer.updates import Github,version,component_plan
 
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--engine',required=True);parser.add_argument('--profile',required=True)
-    parser.add_argument('--repository',required=True);parser.add_argument('--output',required=True)
+    parser.add_argument('--repository',default='zuiaishenzi/PaperBridge');parser.add_argument('--output',required=True)
     parser.add_argument('--tag');parser.add_argument('--work');parser.add_argument('--prepare',action='store_true')
     args=parser.parse_args();current=Path(args.engine).resolve();profile=Path(args.profile).resolve()
     receipt=read_json(current/'installed-by-paperbridge.json',{})
@@ -23,7 +23,7 @@ def main():
     state=read_json(root/'installation.json',{})
     bindings=[Path(value).resolve() for key,value in state.get('profiles',{}).items() if Path(key).resolve()==profile]
     if current not in bindings:raise ValueError('当前配置与受管理引擎不匹配，请重新打开 Zotero 后再更新。')
-    repo=repository(args.repository);client=Github(repo)
+    repo='zuiaishenzi/PaperBridge';client=Github(repo,cache_dir=Path(args.output).parent)
     write_json(profile/'paperbridge/update-source.json',{'repository':repo})
     manifest,release=client.manifest(args.tag)
     current_version=read_json(current/'zotero/manifest.json')['version']
@@ -34,7 +34,7 @@ def main():
         work=Path(args.work).resolve()
         if work.parent!=root/'update-work' or work.name in ('.','..'):raise ValueError('更新工作目录越界')
         attempt=work/('attempt-'+secrets.token_hex(8))
-        try:result=prepare_payload(manifest,current,attempt/'payload',client.download,lambda s:print(s,flush=True))
+        try:result=client.prepare(manifest,current,attempt/'payload',lambda s:print(s,flush=True))
         except BaseException:
             if attempt.exists() and not linked_attempt(attempt):shutil.rmtree(attempt)
             raise

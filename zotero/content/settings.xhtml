@@ -44,6 +44,9 @@
     <label>OpenAI 兼容接口地址<input id="base_url" required="required" type="url" placeholder="https://api.example.com/v1" /></label>
     <label>模型名称<input id="model" required="required" type="text" list="model_presets" /></label>
     <datalist id="model_presets"><option value="deepseek-ai/DeepSeek-V3.2" /><option value="Qwen/Qwen3-30B-A3B-Instruct-2507" /><option value="Qwen/Qwen3.5-35B-A3B" /><option value="Qwen/Qwen3.5-27B" /></datalist>
+    <label>扫描件符号复核模型<input id="scan_ocr_model" type="text" required="required" list="scan_ocr_presets" /></label>
+    <datalist id="scan_ocr_presets"><option value="auto" /><option value="off" /><option value="Qwen/Qwen3-VL-32B-Instruct" /></datalist>
+    <p>auto：使用同一接口上的可用视觉模型，仅发送疑难扫描正文的裁剪图，复核变量和上下标；识别结果缓存复用，会产生额外调用费用。off：仅本地 OCR。也可填写支持图片输入的模型名。正文翻译仍使用上方模型。</p>
     <fieldset class="thinking"><legend>思考模式</legend><label><input name="thinking_mode" type="radio" value="auto" checked="checked" />自动（翻译优先关闭）</label><label><input name="thinking_mode" type="radio" value="off" />关闭思考</label><label><input name="thinking_mode" type="radio" value="on" />开启思考</label></fieldset>
     <p id="thinking_hint">支持的硅基流动模型自动关闭思考；其他模型使用默认行为。</p>
     <label>API 密钥<input id="api_key" type="password" autocomplete="off" placeholder="输入 Zotero 使用的密钥" /></label>

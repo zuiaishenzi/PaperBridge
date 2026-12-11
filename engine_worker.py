@@ -36,15 +36,26 @@ def prepare_source(job,model):
     from paperbridge.professional import protect_input
     from paperbridge.translation_quality import trim_figure_box
     from paperbridge.algorithm_regions import algorithm_boxes
+    from paperbridge.scanned_pdf import is_scanned,native_formula_boxes,author_box
     rows=[[SimpleNamespace(kind='reference',bbox=box) for box in page] for page in job['reference_boxes']]
     with fitz.open(job['source']) as original:
-        figures=0
+        figures=0;scanned=[];formula_count=0
         for index,page in enumerate(original):
             if job['conf'].get('code','keep')=='keep':
                 rows[index].extend(SimpleNamespace(kind='code',bbox=tuple(box)) for box in algorithm_boxes(page))
             pix=get_no_rotation_img(page)
             image=np.frombuffer(pix.samples,np.uint8).reshape(pix.height,pix.width,3)[:,:,::-1]
             layout=model.predict(image)[0];model.precomputed[index]=layout
+            if is_scanned(page):
+                scanned.append(index)
+                for area in native_formula_boxes(layout,page):
+                    rows[index].append(SimpleNamespace(kind='formula',bbox=tuple(area)));formula_count+=1
+                if index==0:
+                    area=author_box(layout,page)
+                    if area is not None:rows[index].append(SimpleNamespace(kind='author',bbox=tuple(area)))
+                for item in layout.boxes:
+                    if layout.names[int(item.cls)]=='abandon' and float(item.conf)>=.7:
+                        rows[index].append(SimpleNamespace(kind='code',bbox=tuple(map(float,item.xyxy))))
             for box in layout.boxes:
                 if layout.names[int(box.cls)] in ('figure','table') and float(box.conf)>=.8:
                     trimmed=trim_figure_box(page,tuple(map(float,box.xyxy)))
@@ -54,7 +65,8 @@ def prepare_source(job,model):
         prepared=Path(job['working'])/'protected-source.pdf';prepared.parent.mkdir(parents=True,exist_ok=True)
         # Original layout boxes reserve native regions; no raster placeholders
         # are needed when the translator reuses these exact boxes.
-        protected=protect_input(original,rows,prepared,raster_placeholders=False)
+        protected=protect_input(original,rows,prepared,raster_placeholders=False,scanned_pages=scanned)
+    job['_scan_info']={'pages':[i+1 for i in scanned],'native_formulas':formula_count}
     return prepared,protected,figures
 
 def make_translator(client,repair_context=None):
@@ -130,7 +142,9 @@ async def translate(job):
         job={**job,'source':str(source)}
         timings['source_preparation']=round(time.monotonic()-started,3)
     from paperbridge.engine_repairs import install_repairs
-    started=time.monotonic();repair_state=install_repairs(job['source'],job.get('repair'));init()
+    scan_layout={i:[tuple(map(float,b.xyxy)) for b in layout_model.precomputed[i].boxes if layout_model.precomputed[i].names[int(b.cls)]=='plain text' and float(b.conf)>.7]
+                 for i in range(len(job.get('reference_boxes',[]))) if i+1 in job.get('_scan_info',{}).get('pages',[])}
+    started=time.monotonic();repair_state=install_repairs(job['source'],job.get('repair'),scan_layout);init()
     timings['engine_initialization']=round(time.monotonic()-started,3)
     emit({'event':'progress','done':10 if protected else 0,'total':100,'message':'正在加载专业版面模型与中文字体…'})
     translator=make_translator(client,job.get('repair'))
@@ -153,7 +167,7 @@ async def translate(job):
             if kind=='finish':
                 if active_stage:timings[active_stage]=round(timings.get(active_stage,0)+time.monotonic()-stage_started,3)
                 result=event['translate_result']
-                emit({'event':'finished','mono':str(result.mono_pdf_path),'metrics':{**client.metrics,
+                emit({'event':'finished','mono':str(result.mono_pdf_path),'scan_info':job.get('_scan_info',{}),'metrics':{**client.metrics,
                     'layout_cache_hits':layout_model.hits,'layout_inferences':layout_model.misses,
                     'layout_reused_pages':layout_model.reused,
                     'duplicate_paragraphs_removed':repair_state['duplicate_paragraphs_removed'],

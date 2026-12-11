@@ -14,6 +14,7 @@ class Bridge:
         self.get_config = get_config
         self.jobs = {}
         self.lock = threading.Lock()
+        self.import_lock = threading.Lock()
         self.running_lock = threading.Lock()
         self.document_slots=None
         self.token = token or config.token()
@@ -55,7 +56,7 @@ class Bridge:
                 if not self.allowed():
                     return
                 if self.path == '/health':
-                    self.send(200, {'status':'ready','version':'1.0.29','instance_id':bridge.instance_id,'managed':bridge.stop_event is not None})
+                    self.send(200, {'status':'ready','version':'1.0.33','instance_id':bridge.instance_id,'managed':bridge.stop_event is not None})
                 elif self.path == '/settings':
                     if bridge.settings_store is None:self.send(403,{'error':'仅 Zotero 独立服务提供设置接口。'})
                     else:
@@ -108,6 +109,20 @@ class Bridge:
                         if job:
                             job['cancel'].set()
                     self.send(200 if job else 404, {'cancelled':bool(job)})
+                    return
+                if self.path.startswith('/jobs/') and self.path.endswith('/finalize-import'):
+                    try:
+                        size=int(self.headers.get('Content-Length','0'))
+                        if not 0<size<=16384:raise ValueError('导入确认请求大小无效。')
+                        body=json.loads(self.rfile.read(size));job_id=self.path.split('/')[2]
+                        with bridge.lock:
+                            job=bridge.jobs.get(job_id)
+                            if not job or job['state']!='done':raise ValueError('只能确认已完成任务的导入。')
+                        from .import_cleanup import finalize_imports
+                        with bridge.import_lock:
+                            result=finalize_imports(job['result'],body['imports'])
+                        self.send(200,result)
+                    except Exception as exc:self.send(400,{'error':str(exc)})
                     return
                 if self.path == '/repairs/open':
                     try:

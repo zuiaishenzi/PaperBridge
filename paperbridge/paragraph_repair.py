@@ -92,3 +92,49 @@ def rejoin_fragmented_lines(page,original,finder):
             page.pdf_character=[c for c in page.pdf_character if id(c) not in loose_ids]
             changed+=1
     return changed
+
+
+def rejoin_scanned_paragraphs(page,original,finder,areas):
+    """Recover OCR words left outside paragraphs, using native layout regions."""
+    from babeldoc.format.pdf.document_il import il_version_1 as il
+    from babeldoc.format.pdf.document_il.utils.layout_helper import get_char_unicode_string
+    height=original.rect.height;changed=0
+    for area in areas:
+        area=fitz.Rect(area)+(-2,-2,2,2)
+        def inside(char):
+            b=char.box
+            return b is not None and fitz.Point((b.x+b.x2)/2,height-(b.y+b.y2)/2) in area
+        groups=[];blocked=False
+        for paragraph in page.pdf_paragraph:
+            chars=list(chars_in(paragraph));hits=[c for c in chars if inside(c)]
+            if not hits:continue
+            if any(not inside(c) and (c.char_unicode or '').strip() for c in chars):blocked=True;break
+            groups.append((paragraph,hits))
+        if blocked:continue
+        loose=[c for c in page.pdf_character if inside(c)]
+        if not loose and len(groups)<2:continue
+        chars=[c for _,group in groups for c in group]+loose
+        unique={}
+        for char in chars:
+            b=char.box;unique.setdefault((char.char_unicode,round(b.x,2),round(b.y,2)),char)
+        lines=[]
+        for char in sorted(unique.values(),key=lambda c:-((c.box.y+c.box.y2)/2)):
+            middle=(char.box.y+char.box.y2)/2
+            row=next((row for row in lines if abs(row[0]-middle)<max(2,(char.box.y2-char.box.y)*.4)),None)
+            if row is None:row=[middle,[]];lines.append(row)
+            row[1].append(char)
+        text=' '.join(get_char_unicode_string(sorted(row[1],key=lambda c:c.box.x)) for row in lines)
+        if not has_english_prose(text):continue
+        template=groups[0][0] if groups else next(iter(page.pdf_paragraph),None)
+        if template is None:continue
+        paragraph=copy.copy(template);compositions=[]
+        for _,line_chars in lines:
+            line=il.PdfLine(pdf_character=sorted(line_chars,key=lambda c:c.box.x));finder.update_line_data(line)
+            compositions.append(il.PdfParagraphComposition(pdf_line=line))
+        paragraph.pdf_paragraph_composition=compositions;paragraph.layout_label='plain text';paragraph.first_line_indent=True
+        paragraph.debug_id=(template.debug_id or '')+'-scan-rejoined'
+        finder.update_paragraph_data(paragraph,update_unicode=True)
+        consumed={id(p) for p,_ in groups};position=next((i for i,p in enumerate(page.pdf_paragraph) if id(p) in consumed),len(page.pdf_paragraph))
+        page.pdf_paragraph=[p for p in page.pdf_paragraph if id(p) not in consumed];page.pdf_paragraph.insert(position,paragraph)
+        ids={id(c) for c in loose};page.pdf_character=[c for c in page.pdf_character if id(c) not in ids];changed+=1
+    return changed

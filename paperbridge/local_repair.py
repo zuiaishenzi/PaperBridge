@@ -59,10 +59,17 @@ def repair_report(report_path,source_override,conf,action,issue_ids,progress=lam
     local['mode']=report.get('mode',conf.get('mode','both'))
     if local['mode'] not in ('bilingual','chinese','both'):local['mode']='both'
     Path(local['output_dir']).mkdir(parents=True,exist_ok=True)
-    rows,_=extract_references(source,local,progress,cancel)
     with TaskWorkspace(ROOT/'output') as scratch:
         directory=scratch.path
-        result=worker({'source':source,'reference_boxes':[[r.bbox for r in page if r.kind=='reference'] for page in rows],
+        from .scanned_pdf import ensure_ocr,ocr_review_warnings
+        recovered=[]
+        parse_source=ensure_ocr(source,directory/'ocr-source.pdf',Path(local.get('cache_dir') or ROOT/'data/cache')/'scan-ocr',progress,cancel,recovered)
+        rows,_=extract_references(parse_source,local,progress,cancel)
+        from .scan_vision import refine_scan_ocr
+        reference_boxes=[[r.bbox for r in page if r.kind=='reference'] for page in rows]
+        review_areas={page:[i['bbox'] for i in selected if i['page']==page and i.get('bbox')] for page in pages}
+        parse_source,visual=refine_scan_ocr(parse_source,directory/'visual-source.pdf',local,recovered,reference_boxes,progress,cancel,pages=set(pages),review_areas=review_areas if all(review_areas.values()) else None)
+        result=worker({'source':str(parse_source),'reference_boxes':reference_boxes,
                        'output':str(directory/'generated'),'working':str(directory/'working'),'conf':local,
                        'pages':','.join(map(str,pages)) if has_output else None,'repair':context},progress,cancel)
         check_cancel(cancel)
@@ -83,7 +90,7 @@ def repair_report(report_path,source_override,conf,action,issue_ids,progress=lam
                 combined=directory/'revision.pdf';prior.save(combined)
         else:combined=Path(result['mono'])
         # Finished outputs re-scan all pages. Preserve worker issues outside the affected pages.
-        warnings=[w for w in report.get('warnings',[]) if w.get('page') not in pages and w.get('kind')!='link']+result.get('warnings',[])
+        warnings=[w for w in report.get('warnings',[]) if w.get('page') not in pages and w.get('kind')!='link']+result.get('warnings',[])+[w for w in ocr_review_warnings(recovered,result['protected']) if w['page'] in pages]+visual['warnings']
         links={};paths=finish_outputs(source,combined,result['protected'],local,progress,cancel,links,warnings)
         changed_pages={u['page'] for u in result.get('paragraphs',[])}
         updated_units=[u for u in units if u['page'] not in changed_pages]+result.get('paragraphs',[])

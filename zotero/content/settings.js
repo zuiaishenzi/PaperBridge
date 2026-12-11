@@ -1,10 +1,11 @@
 /* Only an explicitly entered key is sent; stored keys are never read back. */
-const fields = ['base_url', 'model', 'engine', 'qps', 'concurrency', 'timeout', 'max_chars', 'formulas', 'code','file_concurrency'];
+const fields = ['base_url', 'model', 'engine', 'qps', 'concurrency', 'timeout', 'max_chars', 'formulas', 'code','file_concurrency','scan_ocr_model'];
 const api = window.arguments[0];
 const element = id => document.getElementById(id);
 let busy = false;
 function populate(value) {
   for (const name of fields) element(name).value = value[name];
+  element('scan_ocr_model').value=value.scan_ocr_model || 'auto';
   document.querySelector(`input[name="thinking_mode"][value="${value.thinking_mode || 'auto'}"]`).checked = true;
   element('batch_requests').checked = value.batch_requests !== false;
   element('structure_protection').checked = value.structure_protection !== false;

@@ -238,7 +238,7 @@ async function translateSelected(win, requestedMode, selectedItems) {
         if (qualityWarnings.length) needsReview = true;
         const parent = attachment.parentItemID;
         const outputs = job.result.outputs || { [mode]: job.result.output };
-        const seen = new Set();
+        const seen = new Set(), imports=[];
         for (const file of Object.values(outputs)) {
           if (seen.has(file)) continue;
           seen.add(file);
@@ -247,6 +247,12 @@ async function translateSelected(win, requestedMode, selectedItems) {
           imported.setField('title', PathUtils.filename(file).replace(/\.pdf$/i, '') + (qualityWarnings.length ? '（需检查）' : ''));
           await imported.saveTx();
           await copyRepairReport(file, imported);
+          imports.push({exported:file,imported:await imported.getFilePathAsync()});
+        }
+        await finalizeImportedJob(id,job.result,imports);
+        if(job.result.import_cleanup?.status!=='completed'){
+          needsReview=true;
+          repairNotices.push(name+'：译文已导入，重复副本清理未完成；已保留文件。'+(job.result.import_cleanup?.error || '文件可能正被占用。'));
         }
         if (['failed','unresolved'].includes(job.result.auto_repair?.status)) {
           repairNotices.push(name+'：'+(job.result.auto_repair.error || '局部问题未完全修复')+'\n最终文件已导出并添加到 Zotero。'+(reviewPages.length ? '需检查第 '+reviewPages.join('、')+' 页。' : ''));
@@ -268,7 +274,7 @@ async function translateSelected(win, requestedMode, selectedItems) {
     }));
     progress.changeHeadline(submission.cancelled ? 'PaperBridge · 任务已取消' : partial ? 'PaperBridge · 部分任务未完成' : needsReview ? 'PaperBridge · 已导出（需检查）' : 'PaperBridge · 已完成');
     if (errors.length) throw new Error(errors.join('\n'));
-    if (repairNotices.length) Services.prompt.alert(win,'PaperBridge · 严格模式自动修复提示',repairNotices.join('\n\n'));
+    if (repairNotices.length) Services.prompt.alert(win,'PaperBridge · 任务提示',repairNotices.join('\n\n'));
   } catch (error) {
     if (!submission.cancelled) throw error;
     if (progress) progress.changeHeadline('PaperBridge · 任务已取消');
@@ -283,6 +289,10 @@ async function cancelJobs(win) {
   await Promise.allSettled([...activeJobs.keys()].map(id => request('POST', `/jobs/${id}/cancel`, {})));
 }
 
+async function finalizeImportedJob(id,result,imports){
+  try{Object.assign(result,await request('POST',`/jobs/${id}/finalize-import`,{imports}));}
+  catch(error){result.import_cleanup={status:'pending',verified:false,error:error.message || String(error)};}
+}
 async function copyRepairReport(file, imported) {
   const sourceReport=file.replace(/\.pdf$/i,'.report.json');
   if (!await IOUtils.exists(sourceReport)) return;
@@ -330,10 +340,11 @@ async function openReview(win) {
           if(job.state==='error'||job.state==='cancelled'){finished=true;throw new Error(job.message);}
           if(job.state==='done'){
             finished=true;
-            if(attachment){for(const file of new Set(Object.values(job.result.outputs))){
+            if(attachment){const imports=[];for(const file of new Set(Object.values(job.result.outputs))){
               const imported=await Zotero.Attachments.importFromFile({file,libraryID:attachment.libraryID,...(attachment.parentItemID?{parentItemID:attachment.parentItemID}:{})});
               imported.setField('title',PathUtils.filename(file).replace(/\.pdf$/i,'')+(job.result.issues.length?'（需检查）':''));await imported.saveTx();await copyRepairReport(file,imported);
-            }}
+              imports.push({exported:file,imported:await imported.getFilePathAsync()});
+            }await finalizeImportedJob(repairID,job.result,imports);}
             return job.result;
           }
           await Zotero.Promise.delay(700);

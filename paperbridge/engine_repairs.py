@@ -2,6 +2,7 @@
 import re
 import copy
 import unicodedata
+import statistics
 from collections import defaultdict
 from difflib import SequenceMatcher
 
@@ -65,7 +66,7 @@ def remove_duplicate_paragraphs(document,pdf):
         page.pdf_paragraph=kept
     return removed
 
-def install_repairs(source,context=None):
+def install_repairs(source,context=None,scan_layout=None):
     import pymupdf as fitz
     from babeldoc.format.pdf.document_il.midend.paragraph_finder import ParagraphFinder
     from babeldoc.format.pdf.document_il.midend.il_translator import ILTranslator
@@ -73,16 +74,16 @@ def install_repairs(source,context=None):
     from babeldoc.format.pdf.document_il.utils.layout_helper import get_paragraph_unicode
     from babeldoc.format.pdf.document_il.midend.typesetting import Typesetting
     from babeldoc.format.pdf.document_il.midend.styles_and_formulas import StylesAndFormulas
-    from .inline_formulas import compact_inline_formulas,clone_geometry,normalize_chinese_spacing
+    from .inline_formulas import compact_inline_formulas,clone_geometry,normalize_chinese_spacing,normalize_scanned_body_sizes
     from .prose_detection import has_english_prose
-    from .paragraph_repair import rejoin_fragmented_lines,protect_url_line
+    from .paragraph_repair import rejoin_fragmented_lines,protect_url_line,rejoin_scanned_paragraphs
     from .inline_math import protect_inline_definitions
     from .native_vectors import capture_vectors,restore_vectors
     state={'duplicate_paragraphs_removed':0,'recovered_paragraphs':0,'fallback_bypasses':0,'untranslated_paragraphs':[],
            'background_characters_reordered':0,'inline_formulas_compacted':0,'rejoined_prose_lines':0,'inline_definitions_protected':0,'chinese_spaces_removed':0,'stacked_vectors_protected':0,'native_url_lines_protected':0}
     from .paragraph_memory import ParagraphMemory
     memory=ParagraphMemory(source,context);state['paragraphs']=memory.records
-    source_periods={}
+    source_periods={};scan_body_sizes={}
     snapshots={};attempted=set();failures={}
     from .background_order import install_background_repair
     install_background_repair(source,state)
@@ -92,8 +93,16 @@ def install_repairs(source,context=None):
         with fitz.open(source) as pdf:
             state['duplicate_paragraphs_removed']+=remove_duplicate_paragraphs(document,pdf)
             for page in document.page:
+                if scan_layout and page.page_number in scan_layout:
+                    state['rejoined_prose_lines']+=rejoin_scanned_paragraphs(page,pdf[page.page_number],self,scan_layout[page.page_number])
                 state['rejoined_prose_lines']+=rejoin_fragmented_lines(page,pdf[page.page_number],self)
         for page in document.page:
+            if scan_layout and page.page_number in scan_layout:
+                sizes=[c.pdf_style.font_size for p in page.pdf_paragraph if p.layout_label in ('plain text','text','paragraph')
+                       for c in paragraph_chars(p) if c.pdf_style and 4<=c.pdf_style.font_size<=20 and re.search('[A-Za-z]',c.char_unicode or '')]
+                if len(sizes)>=20:
+                    reference=statistics.median(sizes)
+                    for p in page.pdf_paragraph:scan_body_sizes[id(p)]=reference
             for para in page.pdf_paragraph:
                 source_periods[id(para)]=[clone_geometry(c) for c in paragraph_chars(para) if c.char_unicode=='.']
                 if para.layout_label in ('plain text','text','paragraph'):para.first_line_indent=True
@@ -112,6 +121,7 @@ def install_repairs(source,context=None):
     StylesAndFormulas.process=styles
     original_create=Typesetting.create_typesetting_units
     def create(self,paragraph,fonts):
+        if id(paragraph) in scan_body_sizes:normalize_scanned_body_sizes(paragraph,scan_body_sizes[id(paragraph)])
         if context and context.get('layout_ids') and memory.by_object.get(id(paragraph),{}).get('id') in context['layout_ids']:
             for comp in paragraph.pdf_paragraph_composition:
                 run=comp.pdf_same_style_unicode_characters

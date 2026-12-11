@@ -5,6 +5,22 @@ import statistics
 import unicodedata
 
 
+def normalize_scanned_body_sizes(paragraph,body_size):
+    """OCR word-box heights are not meaningful Chinese typographic emphasis."""
+    if paragraph.layout_label not in ('plain text','text','paragraph') or not 4<=body_size<=24:return 0
+    runs=[c.pdf_same_style_unicode_characters for c in paragraph.pdf_paragraph_composition
+          if getattr(c,'pdf_same_style_unicode_characters',None) is not None]
+    runs=[r for r in runs if r.pdf_style and re.search('[\u4e00-\u9fff，。；：！？、（）【】《》]',r.unicode or '')]
+    if sum(len(re.findall('[\u4e00-\u9fff]',r.unicode or '')) for r in runs)<12:return 0
+    sizes=[r.pdf_style.font_size for r in runs if r.pdf_style.font_size and r.pdf_style.font_size>0]
+    # Leave deliberate uniform small print and normal emphasis alone. Only
+    # repair the large within-paragraph spread characteristic of OCR boxes.
+    if not sizes or max(sizes)/min(sizes)<1.4:return 0
+    for run in runs:
+        run.pdf_style=copy.copy(run.pdf_style);run.pdf_style.font_size=body_size
+    return len(runs)
+
+
 def normalize_chinese_spacing(paragraph):
     """Remove English word spacing between translated Chinese style spans."""
     fields=[];native_spaces=[];parts=[];position=0

@@ -8,14 +8,15 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT=Path(__file__).resolve().parents[1]
-TARGET=ROOT/'output/public-source-1.0.29'
+VERSION=json.loads((ROOT/'zotero/manifest.json').read_text(encoding='utf-8'))['version']
+TARGET=ROOT/'output'/('public-source-'+VERSION)
 ROOT_FILES=('.gitignore','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
     'THIRD_PARTY_COMPONENTS.json','THIRD_PARTY_SOURCE_INDEX.json',
     'engine_worker.py','file_worker.py','launch_service.py','engine-requirements.txt',
-    'install_engine.cmd')
+    'install_engine.cmd','Publish-GitHub.bat','Clean-Zotero-PaperBridge.bat','BAT工具使用说明.md')
 TOOLS=('build_engine_bundle.py','build_installer.py','build_plugin.py','build_update_release.py',
     'setup_portable.py','collect_release_licenses.py','supplement_release_sources.py',
-    'export_public_source.py','test_zotero_updates.js','test_zotero_service.cjs',
+    'export_public_source.py','publish_github.py','cleanup_zotero.py','test_zotero_updates.js','test_zotero_import_cleanup.js','test_zotero_service.cjs',
     'test_zotero_quality_settings.cjs','smoke_professional.py','test_installer_bootstrap.py')
 
 
@@ -23,6 +24,9 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='--chunk':
         chunks=json.loads((ROOT/'output/public-source-chunks.json').read_text(encoding='utf-8'))
         print(json.dumps(chunks[int(sys.argv[2])],ensure_ascii=True));return
+    if TARGET.exists():
+        if TARGET.is_symlink() or TARGET.is_junction() or TARGET.resolve().parent!=ROOT/'output':raise ValueError('Export path is not a generated output directory')
+        shutil.rmtree(TARGET)
     files=[ROOT/n for n in ROOT_FILES]+[ROOT/'tools'/n for n in TOOLS]
     for folder in ('paperbridge','zotero','installer','licenses','tests'):
         files.extend(p for p in (ROOT/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts
@@ -49,9 +53,12 @@ def main():
     version=json.loads((ROOT/'zotero/manifest.json').read_text(encoding='utf-8'))['version']
     archive=ROOT/'dist'/('PaperBridge-Corresponding-Source-'+version+'.zip')
     index=json.loads((ROOT/'THIRD_PARTY_SOURCE_INDEX.json').read_text(encoding='utf-8'))
+    if '--no-archive' in sys.argv:
+        print(json.dumps({'files':len(entries),'chunks':len(chunks),'source_tree':str(TARGET)}));return
     with ZipFile(archive,'w',ZIP_DEFLATED,compresslevel=5) as bundle:
         for entry in entries:bundle.write(TARGET/entry['path'],'PaperBridge/'+entry['path'])
         for row in index['sources']:
+            if Path(row['file']).name!=row['file']:raise ValueError('Invalid source archive filename')
             source=ROOT/'output/third-party-sources'/row['file']
             with source.open('rb') as stream:actual=hashlib.file_digest(stream,'sha256').hexdigest()
             if actual!=row['sha256']:raise ValueError('Source hash mismatch: '+source.name)

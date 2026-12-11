@@ -65,22 +65,23 @@ def validate_manifest(data):
     for key,item in components.items():
         if not re.fullmatch(r'[a-z][a-z0-9-]*',key) or not isinstance(item,dict):raise ValueError('更新组件名称无效')
         asset=safe_name(item.get('asset'))
-        if '/' in asset or not asset.endswith('.zip') or not SHA.fullmatch(str(item.get('sha256',''))) or type(item.get('size')) is not int or item['size']<=0:
+        suffix='.exe' if item.get('format')=='installer' else '.zip'
+        if item.get('format') not in (None,'installer') or '/' in asset or not asset.endswith(suffix) or not SHA.fullmatch(str(item.get('sha256',''))) or type(item.get('size')) is not int or item['size']<=0:
             raise ValueError('更新组件校验信息无效')
         version(item.get('tag','').removeprefix('v'))
     return data
 
 
 class Github:
-    def __init__(self,repo):self.repo=repository(repo);self.releases={}
+    def __init__(self,repo,cache_dir=None):self.repo=repository(repo);self.releases={};self.cache_dir=cache_dir
 
-    def request(self,url):
+    def request(self,url,headers=None):
         class Redirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,req,fp,code,msg,headers,newurl):
                 validate_url(newurl)
                 return super().redirect_request(req,fp,code,msg,headers,newurl)
         validate_url(url)
-        request=urllib.request.Request(url,headers={'User-Agent':'PaperBridge-Updater/1','Accept':'application/vnd.github+json'})
+        request=urllib.request.Request(url,headers={'User-Agent':'PaperBridge-Updater/1','Accept':'application/vnd.github+json',**(headers or {})})
         return urllib.request.build_opener(Redirect()).open(request,timeout=60)
 
     def json(self,url):
@@ -110,9 +111,19 @@ class Github:
         return url
 
     def manifest(self,tag=None):
-        release=self.release(tag);data=validate_manifest(self.json(self.asset_url(release,MANIFEST)))
+        release=self.release(tag)
+        if any(a.get('name')==MANIFEST for a in release['assets']):data=validate_manifest(self.json(self.asset_url(release,MANIFEST)))
+        else:
+            from .single_installer import manifest_from_installer
+            data=manifest_from_installer(self,release)
         if release['tag_name'].removeprefix('v')!=data['version']:raise ValueError('发布标签与插件版本不一致')
         return data,release
+
+    def prepare(self,manifest,current,destination,log=print):
+        if manifest['components'].get('installer',{}).get('format')=='installer':
+            from .single_installer import prepare
+            return prepare(self,manifest,current,destination,log)
+        return prepare_payload(manifest,current,destination,self.download,log)
 
     def download(self,component,path):
         release=self.release(component['tag']);url=self.asset_url(release,component['asset'])
@@ -146,6 +157,9 @@ def component_plan(manifest,current):
     try:old=json.loads((Path(current)/'bundle-manifest.json').read_text(encoding='utf-8'))
     except (OSError,ValueError):old={}
     if not isinstance(old,dict):old={}
+    if manifest['components'].get('installer',{}).get('format')=='installer':
+        needed=[item for name,item in manifest['files'].items() if normalized_config(name,item) is None and old.get(name)!=item['sha256']]
+        return {'components':['installer'],'download_bytes':sum(i.get('compressed_size',i['size']) for i in needed)+2*1024*1024}
     needed={item['component'] for name,item in manifest['files'].items() if name!='bundle-manifest.json'
             and normalized_config(name,item) is None and old.get(name)!=item['sha256']}
     needed.add(manifest['files']['bundle-manifest.json']['component'])

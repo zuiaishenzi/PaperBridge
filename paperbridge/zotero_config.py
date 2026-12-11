@@ -6,7 +6,7 @@ from . import config
 from .llm import Translator
 from .quality_modes import settings_mode,MODES
 
-FIELDS=('base_url','model','engine','qps','auto_glossary','thinking_mode','batch_requests','structure_protection','concurrency','timeout','max_chars','output_dir','formulas','code','allow_incomplete','file_concurrency','quality_mode')
+FIELDS=('base_url','model','engine','qps','auto_glossary','thinking_mode','batch_requests','structure_protection','concurrency','timeout','max_chars','output_dir','formulas','code','allow_incomplete','file_concurrency','quality_mode','scan_ocr_model')
 
 class ZoteroConfigStore:
     def __init__(self,path):
@@ -45,6 +45,8 @@ class ZoteroConfigStore:
         for key in ('base_url','model','output_dir'):
             if not isinstance(conf[key],str) or not conf[key].strip():raise ValueError('接口地址、模型和输出目录不能为空。')
             conf[key]=conf[key].strip()
+        if not isinstance(conf['scan_ocr_model'],str) or not conf['scan_ocr_model'].strip() or len(conf['scan_ocr_model'])>200:raise ValueError('扫描复核模型必须填写 auto、off 或视觉模型名称。')
+        conf['scan_ocr_model']=conf['scan_ocr_model'].strip()
         for key,low,high in [('concurrency',1,16),('qps',1,20),('timeout',5,900),('max_chars',500,12000),('file_concurrency',1,4)]:
             try:number=int(conf[key])
             except (ValueError,TypeError):raise ValueError(f'{key} 必须为整数。') from None

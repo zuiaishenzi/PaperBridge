@@ -1,6 +1,7 @@
 """Reject malformed engine responses before they can poison translation cache."""
 import json
 import re
+import unicodedata
 from collections import Counter
 from .prose_detection import has_english_prose
 
@@ -12,12 +13,16 @@ def placeholders(text):
 def validate_text(source,translated):
     if not isinstance(translated,str) or not translated.strip():raise ValueError('模型返回空译文。')
     if placeholders(source)!=placeholders(translated):raise ValueError('模型未完整保留公式或字体占位符；将重试或保留原文。')
+    def greek(text):
+        return {c for c in unicodedata.normalize('NFC',text) if (unicodedata.category(c).startswith('L') and 'GREEK' in unicodedata.name(c,'')) or unicodedata.name(c,'').startswith('MATHEMATICAL ')}
+    if greek(source)-greek(translated):raise ValueError('模型遗漏或替换了希腊变量或数学字形；需重试或保留原文。')
     if has_english_prose(source) and (not re.search('[\u4e00-\u9fff]',translated) or has_english_prose(translated)):
         raise ValueError('正文仍有未翻译的英文说明，需整句补译。')
     # A number alone is insufficient: dropping "Eq." can make the reference
     # ambiguous and prevent its click area from following the translation.
     from .pdf_links import REFERENCES,CONTINUATION
     def references(text):
+        text=unicodedata.normalize('NFKC',text)
         counts=Counter()
         for kind,pattern in REFERENCES:
             for match in pattern.finditer(text):

@@ -37,6 +37,7 @@ static class UpdateMain {
 }
 
 sealed class UpdateForm:Form {
+    const string OfficialRepository="zuiaishenzi/PaperBridge";
     const string BasePython=@".runtime\python\cpython-3.12.15-windows-x86_64-none\python.exe";
     readonly string engine,profile,zotero,root,work;
     TextBox repository=new TextBox(),log=new TextBox();Label status=new Label();
@@ -51,11 +52,8 @@ sealed class UpdateForm:Form {
         Controls.Add(new Label{Text="插件与翻译引擎统一升级",Location=new Point(24,20),AutoSize=true,Font=new Font(Font.FontFamily,15F,FontStyle.Bold)});
         Controls.Add(new Label{Text="从 GitHub 正式发布获取更新；只下载变化组件，保留设置、密钥和缓存。",Location=new Point(24,58),Size=new Size(670,35)});
         Controls.Add(new Label{Text="GitHub 公开仓库",Location=new Point(24,101),AutoSize=true});
-        repository.SetBounds(155,96,535,30);repository.AccessibleDescription="GitHub owner/repository 或完整仓库链接";Controls.Add(repository);
-        string saved=Path.Combine(profile,"paperbridge","update-source.json"),publisher=Path.Combine(engine,"zotero","publisher.json");
-        string source=File.Exists(saved)?saved:publisher;
-        if(File.Exists(source))repository.Text=(string)Read(source)["repository"];
-        status.SetBounds(24,143,670,45);status.Text="填写 owner/repo 或完整 GitHub 仓库链接，然后检查更新。";Controls.Add(status);
+        repository.SetBounds(155,96,535,30);repository.Text="https://github.com/"+OfficialRepository;repository.ReadOnly=true;repository.TabStop=false;repository.AccessibleDescription="PaperBridge 官方更新仓库";Controls.Add(repository);
+        status.SetBounds(24,143,670,45);status.Text="已配置 PaperBridge 官方更新源，点击检查更新即可。";Controls.Add(status);
         var legal=new LinkLabel{Text="个人自用实验版 · AGPL-3.0 / 无担保 · 许可与源码",Location=new Point(24,176),Size=new Size(670,18)};
         legal.LinkClicked+=(s,e)=>PaperBridgeLegal.Show(this,engine);Controls.Add(legal);legal.BringToFront();
         log.SetBounds(24,196,670,195);log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;Controls.Add(log);
@@ -88,8 +86,7 @@ sealed class UpdateForm:Form {
     }
     bool ZoteroOpen(){var all=Process.GetProcessesByName("zotero");bool running=all.Length>0;foreach(var p in all)p.Dispose();return running;}
     void Begin(bool upgrade) {
-        if(busy)return;string repo=repository.Text.Trim(),selected=tag;
-        if(repo.Length==0){MessageBox.Show(this,"还没有配置 GitHub 发布仓库。仓库创建并发布后，在此填写地址即可。","PaperBridge");return;}
+        if(busy)return;string repo=OfficialRepository,selected=tag;
         busy=true;cancelled=false;cancel.Enabled=true;check.Enabled=false;install.Enabled=false;repository.Enabled=false;
         ThreadPool.QueueUserWorkItem(_=>{
             try {

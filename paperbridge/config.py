@@ -10,7 +10,7 @@ DATA = ROOT / 'data'
 DEFAULTS = dict(base_url='https://api.openai.com/v1', model='gpt-4.1-mini',
                 allow_incomplete=True, file_concurrency=2,
                 engine='babeldoc', qps=4, auto_glossary=False,
-                thinking_mode='auto', batch_requests=True, structure_protection=True,
+                thinking_mode='auto', batch_requests=True, structure_protection=True,scan_ocr_model='auto',
                 api_key='', mode='bilingual', layout='original', images='keep', formulas='keep',
                 code='keep', caption_glossary=False, flow_paragraphs=True, reference_page=0, reference_end_page=0,
                 max_chars=2500, concurrency=4, vision_model='', image_method='auto', timeout=120,

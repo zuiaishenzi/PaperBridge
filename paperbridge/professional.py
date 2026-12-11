@@ -81,14 +81,14 @@ def worker(job,progress,cancel,prepare=False,script='engine_worker.py'):
 
 def prepare(progress=lambda *_:None,cancel=None):return worker(None,progress,cancel,prepare=True)
 
-def protect_input(original,rows,destination,raster_placeholders=True):
+def protect_input(original,rows,destination,raster_placeholders=True,scanned_pages=()):
     """Remove protected text from model input, but reserve its visible area."""
     protected=[]
     with fitz.open(original.name) as input_pdf:
         for index,regions in enumerate(rows):
             zones=[];references=[]
             for region in regions:
-                if region.kind in ('reference','image','code'):
+                if region.kind in ('reference','image','code','formula','author'):
                     box=fitz.Rect(region.bbox)&original[index].rect
                     if box.is_empty:continue
                     if region.kind=='reference':references.append(box)
@@ -102,7 +102,7 @@ def protect_input(original,rows,destination,raster_placeholders=True):
                 if match is None:merged.append(fitz.Rect(box))
                 else:match.include_rect(box)
             zones.extend((box+(-1,-1,1,1))&original[index].rect for box in merged)
-            zones.extend(author_byline_boxes(original[index]))
+            if not any(r.kind=='author' for r in regions):zones.extend(author_byline_boxes(original[index]))
             # Keep pictures in place even when they contain extractable English.
             for block in original[index].get_text('blocks',flags=fitz.TEXTFLAGS_BLOCKS & ~fitz.TEXT_PRESERVE_IMAGES):
                 box=fitz.Rect(block[:4])
@@ -114,6 +114,10 @@ def protect_input(original,rows,destination,raster_placeholders=True):
                 from .image_colors import prepare_image_redactions
                 prepare_image_redactions(input_pdf[index],zones)
                 input_pdf[index].apply_redactions(images=2,graphics=1,text=0)
+            if index in scanned_pages:
+                from .scanned_pdf import remove_scan_background,remove_ocr_symbol_noise
+                remove_scan_background(input_pdf[index])
+                remove_ocr_symbol_noise(input_pdf[index])
             for box in zones:
                 if raster_placeholders:
                     image=original[index].get_pixmap(clip=box,matrix=fitz.Matrix(1.5,1.5),alpha=False)
@@ -213,14 +217,20 @@ def run(source,conf,progress=lambda *_:None,cancel=None,page_limit=None):
     from .pdf import extract_references
     started=time.monotonic();timings={}
     if not available():prepare(progress,cancel)
-    scan_started=time.monotonic()
-    rows,analysis=extract_references(source,conf,lambda d,t,m:progress(round(d/max(t,1)*3),100,m),cancel)
-    timings['reference_scan']=round(time.monotonic()-scan_started,3)
     (ROOT/'output').mkdir(parents=True,exist_ok=True)
     with TaskWorkspace(ROOT/'output') as scratch:
         directory=scratch.path
+        from .scanned_pdf import ensure_ocr,ocr_review_warnings
+        recovered=[]
+        parse_source=ensure_ocr(source,directory/'ocr-source.pdf',Path(conf.get('cache_dir') or ROOT/'data/cache')/'scan-ocr',progress,cancel,recovered)
+        scan_started=time.monotonic()
+        rows,analysis=extract_references(parse_source,conf,lambda d,t,m:progress(round(d/max(t,1)*3),100,m),cancel)
+        timings['reference_scan']=round(time.monotonic()-scan_started,3)
+        from .scan_vision import refine_scan_ocr
+        reference_boxes=[[r.bbox for r in page if r.kind=='reference'] for page in rows]
+        parse_source,visual=refine_scan_ocr(parse_source,directory/'visual-source.pdf',conf,recovered,reference_boxes,progress,cancel,pages=set(range(1,page_limit+1)) if page_limit else None,review_areas=conf.get('_scan_review_areas'))
         worker_started=time.monotonic()
-        result=worker({'source':str(source),'reference_boxes':[[r.bbox for r in page if r.kind=='reference'] for page in rows],
+        result=worker({'source':str(parse_source),'reference_boxes':reference_boxes,
                        'output':str(directory/'generated'),'working':str(directory/'working'),
                        'conf':conf,'pages':f'1-{page_limit}' if page_limit else None},progress,cancel)
         timings['worker_wall']=round(time.monotonic()-worker_started,3)
@@ -228,7 +238,7 @@ def run(source,conf,progress=lambda *_:None,cancel=None,page_limit=None):
         protected=result['protected'];analysis['regions']['image']=result['figures']
         from .paragraph_memory import fingerprint
         conf={**conf,'_repair_index':{'version':1,'source_sha256':fingerprint(source),'units':result.get('paragraphs',[]),'protected':protected}}
-        link_stats={};quality_warnings=list(result.get('warnings',[]))
+        link_stats={};quality_warnings=list(result.get('warnings',[]))+ocr_review_warnings(recovered,protected)+visual['warnings']
         require_complete(source,conf,quality_warnings)
         export_started=time.monotonic();export_timings={}
         paths=finish_outputs(source,result['mono'],protected,conf,progress,cancel,link_stats,quality_warnings,export_timings)
@@ -238,6 +248,8 @@ def run(source,conf,progress=lambda *_:None,cancel=None,page_limit=None):
             'outputs':paths,'output':output,'status':'completed_with_warnings' if quality_warnings else 'completed','warnings':quality_warnings,
             'protected_native_regions':len(protected),'seconds':round(time.monotonic()-started,2),
             'translation_performance':result['metrics']}
+    report['scanned_document']=result.get('scan_info',{})
+    report['scanned_document']['visual_review']={k:v for k,v in visual.items() if k!='warnings'}
     from .paragraph_memory import fingerprint,enrich_issues
     report['repair']={'version':1,'source_sha256':fingerprint(source),'units':result.get('paragraphs',[]),'protected':protected}
     report['issues']=enrich_issues(quality_warnings,result.get('paragraphs',[]))

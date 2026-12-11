@@ -9,7 +9,7 @@ PaperBridge 是个人自用、实验性集成项目，不是独立原创的 PDF 
 - **PDFMathTranslate-next 2.9.0**：https://github.com/PDFMathTranslate/PDFMathTranslate-next ，AGPL-3.0。保留该项目及贡献者的版权、许可和修改记录。
 - **BabelDOC 0.6.2**：https://github.com/funstory-ai/BabelDOC ，AGPL-3.0。使用其 PDF 中间表示、版面分析、公式及字体处理与排版流程。
 - **zotero-pdf2zh**：https://github.com/guaguastandup/zotero-pdf2zh ，AGPL-3.0。参考其 Zotero 集成思路和使用流程；不表示本仓库是其官方分支或由其背书。
-- **PyMuPDF / MuPDF（Artifex Software 及贡献者）**：https://github.com/pymupdf/PyMuPDF 、https://mupdf.com/ 。排版运行环境为 PyMuPDF/MuPDF 1.25.2，导出环境为 1.28.2，采用 AGPL 分发路径，不声称具有商业许可。保留版权、许可及 PDF 生成器信息。对应版本的绑定与原生库源码均随 Release 源码附件提供。
+- **PyMuPDF / MuPDF（Artifex Software 及贡献者）**：https://github.com/pymupdf/PyMuPDF 、https://mupdf.com/ 。排版运行环境为 PyMuPDF/MuPDF 1.25.2，导出环境为 1.28.2，采用 AGPL 分发路径，不声称具有商业许可。保留版权、许可及 PDF 生成器信息。对应版本的绑定与原生库源码均在 Release 正文链接的对应源码分支提供。
 - **CPython 3.12.15（Python Software Foundation 及贡献者）**：https://www.python.org/ ，许可文本见 `licenses/CPython-LICENSE.txt`。Windows/.NET 系统组件不被本项目重新授权。
 - 其余 Python 包及所带原生库以各自许可提供，包括 MIT、BSD、Apache、MPL、GPL/LGPL 及相关例外。逐包版本、原始许可元数据和保留文本索引见 `THIRD_PARTY_COMPONENTS.json`；不得仅依据本项目总许可证判断某个组件。
 
@@ -34,7 +34,7 @@ PaperBridge 是个人自用、实验性集成项目，不是独立原创的 PDF 
 
 ## 对应源码及再分发
 
-同版本 Release 提供 `PaperBridge-Corresponding-Source-<版本>.zip`，包含本项目的对应源码、构建/安装脚本、许可证、版本索引及所收集的上游源码归档。`THIRD_PARTY_SOURCE_INDEX.json` 记录上游地址、版本、校验值及声明来源；它不是用链接代替实际源码附件。保留仍被已发布版本或升级清单引用的附件。
+同版本 Release 正文链接到 `source-v<版本>` 分支及该分支的 ZIP 下载，包含本项目对应源码、构建/安装脚本、许可证、版本索引和实际的上游源码归档，Release 附件仅含一键安装 EXE。`THIRD_PARTY_SOURCE_INDEX.json` 记录上游地址、版本、校验值及声明来源；对应源码分支包含实际源码文件，并非仅有上游链接。历史版本的源码及仍被旧升级清单引用的附件应保留。
 
 若修改或再分发，应继续依各许可证提供对应源码、保留署名和修改说明；AGPL 网络交互义务按其第 13 条适用。源码归档中的第三方测试资源保留其上游说明，不代表本项目对其另行授予权利。未附带本项目用户提供的测试论文、密钥、配置、日志或翻译缓存。
 

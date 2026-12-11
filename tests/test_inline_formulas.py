@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace as N
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from paperbridge.inline_formulas import compact_inline_formulas,clone_geometry,normalize_chinese_spacing
+from paperbridge.inline_formulas import compact_inline_formulas,clone_geometry,normalize_chinese_spacing,normalize_scanned_body_sizes
 
 
 def char(text, x, y, size=10, width=5):
@@ -15,6 +15,20 @@ def char(text, x, y, size=10, width=5):
 
 
 class TestInlineFormulas(unittest.TestCase):
+    def test_ocr_body_sizes_are_unified_without_resizing_native_math_or_shared_styles(self):
+        shared=N(font_size=4,font_id='body');left=N(unicode='它们无法被识别为两个独立数值',pdf_style=shared)
+        right=N(unicode='因此应当使用相同的正文字号。',pdf_style=N(font_size=7,font_id='body'))
+        punctuation=N(unicode='。',pdf_style=N(font_size=1,font_id='body'));math=N(pdf_character=[char('i',10,10,size=5)])
+        para=N(layout_label='plain text',pdf_paragraph_composition=[N(pdf_same_style_unicode_characters=r) for r in (left,right,punctuation)]+[N(pdf_formula=math)])
+        self.assertEqual(normalize_scanned_body_sizes(para,9),3)
+        self.assertEqual([r.pdf_style.font_size for r in (left,right,punctuation)],[9,9,9]);self.assertEqual(shared.font_size,4)
+        self.assertEqual(math.pdf_character[0].pdf_style.font_size,5)
+    def test_uniform_small_print_and_headings_keep_their_sizes(self):
+        runs=[N(unicode='这是一段有意采用小字排印的文字。',pdf_style=N(font_size=size)) for size in (6,6)]
+        para=N(layout_label='plain text',pdf_paragraph_composition=[N(pdf_same_style_unicode_characters=r) for r in runs])
+        self.assertEqual(normalize_scanned_body_sizes(para,9),0)
+        para.layout_label='title';runs[1].pdf_style.font_size=12
+        self.assertEqual(normalize_scanned_body_sizes(para,9),0)
     def test_chinese_spacing_is_normalized_across_style_spans_but_not_math(self):
         first=N(unicode='因此 在 ');second=N(unicode='连杆 中， ');last=N(unicode=' 角度 可 求得。')
         para=N(pdf_paragraph_composition=[N(pdf_same_style_unicode_characters=first),
