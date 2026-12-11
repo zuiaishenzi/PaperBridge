@@ -103,6 +103,15 @@ def zotero_running():
     finally:kernel.CloseHandle(handle)
 
 
+def filesystem_path(path):
+    """Use Win32 extended paths for file IO without changing saved locations."""
+    path=Path(path)
+    if os.name!='nt':return path
+    value=str(path.absolute())
+    if value.startswith('\\\\?\\'):return Path(value)
+    return Path('\\\\?\\UNC\\'+value[2:] if value.startswith('\\\\') else '\\\\?\\'+value)
+
+
 def checked_child(root,relative):
     relative=Path(relative)
     if relative.is_absolute() or '..' in relative.parts:raise ValueError('安装清单路径越界')
@@ -111,10 +120,11 @@ def checked_child(root,relative):
     for parent in (path,*path.parents):
         if parent==root.parent:break
         if linked(parent):raise ValueError('安装目录不能包含符号链接或目录联接')
-    return path
+    return filesystem_path(path) if len(str(path))>=240 else path
 
 
 def verify_payload(payload):
+    payload=filesystem_path(payload)
     manifest=read_json(payload/'bundle-manifest.json')
     if not isinstance(manifest,dict) or not manifest:raise ValueError('安装包缺少文件校验清单')
     parents=set();files_to_check=[]
@@ -207,9 +217,9 @@ class Installer:
     def safe_remove(self,path):
         path=Path(path)
         if path.parent.resolve()!=(self.root/'versions').resolve() or linked(path):raise ValueError('拒绝清理安装目录之外的路径')
-        for item in path.rglob('*'):
+        for item in filesystem_path(path).rglob('*'):
             if linked(item):raise ValueError('旧版本含目录联接，保留该版本')
-        shutil.rmtree(path)
+        shutil.rmtree(filesystem_path(path))
 
     def recover(self):
         journal=self.root/'transaction.json';tx=read_json(journal)
@@ -275,7 +285,7 @@ class Installer:
         created=False;switching=False
         try:
             self.log('正在部署 Python、依赖、字体和模型（无需联网下载）…')
-            shutil.copytree(self.payload,stage)
+            shutil.copytree(filesystem_path(self.payload),filesystem_path(stage))
             verify_payload(stage)
             self.configure(stage);self.validate(stage,version)
             stage.rename(final);created=True

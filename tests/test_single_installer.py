@@ -4,6 +4,7 @@ import json
 import random
 import struct
 import unittest
+import os
 from pathlib import Path
 from zipfile import ZipFile,ZIP_DEFLATED
 import test_updates
@@ -16,6 +17,35 @@ class Response(io.BytesIO):
 
 
 class SingleInstallerTests(unittest.TestCase):
+    @unittest.skipUnless(os.name=='nt','Win32 extended path regression')
+    def test_incremental_update_handles_long_staging_paths(self):
+        from installer.core import filesystem_path,verify_payload
+        # Reproduce the update-work/attempt nesting plus the packaged Gradio path.
+        destination=self.fixture.base/('update-work-'+'a'*32)/('attempt-'+'b'*16)/'payload'
+        name='.runtime/pdf2zh/Lib/site-packages/gradio/templates/node/build/client/_app/immutable/chunks/flowGraphTransformCoordinatesSystemBlock.CLhjDoJ.js.br'
+        # Exercise both reusing and downloading long paths, with real checksums.
+        for base in (self.fixture.current,self.fixture.stage):
+            path=filesystem_path(base/name);path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'unchanged')
+        hashes=json.loads((self.fixture.stage/'bundle-manifest.json').read_text())
+        hashes[name]=hashlib.sha256(b'unchanged').hexdigest()
+        (self.fixture.stage/'bundle-manifest.json').write_text(json.dumps(hashes))
+        stream=io.BytesIO()
+        with ZipFile(stream,'w',ZIP_DEFLATED) as archive:
+            for entry in (*hashes,'bundle-manifest.json'):
+                archive.writestr(entry,filesystem_path(self.fixture.stage/entry).read_bytes())
+        payload=stream.getvalue()
+        self.data=b'MZ'+payload+b'PBSETUP1'+struct.pack('<q',len(payload))+hashlib.sha256(payload).digest()
+        self.asset.update(size=len(self.data),digest='sha256:'+hashlib.sha256(self.data).hexdigest())
+        manifest,_=self.client.manifest()
+        result=self.client.prepare(manifest,self.fixture.current,destination,lambda _:None)
+        self.assertGreater(len(str(destination/name)),260)
+        self.assertEqual(filesystem_path(destination/name).read_bytes(),b'unchanged')
+        self.assertEqual(verify_payload(destination),'1.0.28')
+        filesystem_path(self.fixture.current/name).unlink()
+        result=self.client.prepare(manifest,self.fixture.current,destination.parent/'downloaded',lambda _:None)
+        self.assertEqual(filesystem_path(Path(result['payload'])/name).read_bytes(),b'unchanged')
+        self.assertEqual(verify_payload(Path(result['payload'])),'1.0.28')
+
     def setUp(self):
         self.fixture=test_updates.UpdateTests();self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)
         f=self.fixture;data=random.Random(42).randbytes(1024*1024)

@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from installer.core import OWNER,read_json,write_json
+from installer.core import OWNER,read_json,write_json,filesystem_path
 from installer.updates import Github,version,component_plan
 
 
@@ -36,7 +36,7 @@ def main():
         attempt=work/('attempt-'+secrets.token_hex(8))
         try:result=client.prepare(manifest,current,attempt/'payload',lambda s:print(s,flush=True))
         except BaseException:
-            if attempt.exists() and not linked_attempt(attempt):shutil.rmtree(attempt)
+            if attempt.exists() and not linked_attempt(attempt):shutil.rmtree(filesystem_path(attempt))
             raise
     else:
         result={'current_version':current_version,'version':manifest['version'],'available':newer,
@@ -47,7 +47,7 @@ def main():
 
 def linked_attempt(path):
     from installer.core import linked
-    return linked(path) or any(linked(p) for p in path.rglob('*'))
+    return linked(path) or any(linked(p) for p in filesystem_path(path).rglob('*'))
 
 
 if __name__=='__main__':
